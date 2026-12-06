@@ -96,7 +96,7 @@ jobs:
       - name: Build Debug APK
         working-directory: ${{ steps.extract_zip.outputs.project_root }}
         run: |
-          ./gradlew assembleDebug --no-daemon --stacktrace
+          ./gradlew assembleDebug --no-daemon --console=plain
 
       - name: Verify APK output
         id: locate_apk
@@ -118,3 +118,4 @@ jobs:
           path: ${{ steps.locate_apk.outputs.apk_path }}
           if-no-files-found: error
           retention-days: 30
+          
