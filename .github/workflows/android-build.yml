@@ -1,4 +1,4 @@
-name: Build Nimbly Weather Debug APK
+name: Build Nimbly Weather Release APK
 
 on:
   push:
@@ -10,7 +10,7 @@ on:
 
 jobs:
   build-android-apk:
-    name: Build Debug APK
+    name: Build Release APK
     runs-on: ubuntu-latest
 
     steps:
@@ -41,7 +41,6 @@ jobs:
           echo "Extracting ${{ steps.locate_zip.outputs.zip_path }} into $TEMP_DIR..."
           unzip -q "${{ steps.locate_zip.outputs.zip_path }}" -d "$TEMP_DIR"
 
-          # Detect the actual Android project root (supports direct root or nested parent folder)
           GRADLEW_PATH="$(find "$TEMP_DIR" -maxdepth 3 -type f -name "gradlew" | head -n 1)"
           if [ -z "$GRADLEW_PATH" ]; then
             echo "::error::gradlew was not found inside the extracted archive."
@@ -87,34 +86,58 @@ jobs:
           chmod +x gradlew
           ls -l gradlew gradle/wrapper/
 
+      - name: Prepare CI release signing keystore
+        run: |
+          KEYSTORE_FILE="${{ runner.temp }}/nimbly-release.jks"
+          CI_PASS="nimbly-ci-release-keystore"
+          CI_ALIAS="nimbly-release"
+          if [ ! -f "$KEYSTORE_FILE" ]; then
+            keytool -genkeypair \
+              -v \
+              -keystore "$KEYSTORE_FILE" \
+              -storetype PKCS12 \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -alias "$CI_ALIAS" \
+              -storepass "$CI_PASS" \
+              -keypass "$CI_PASS" \
+              -dname "CN=NimblyWeather CI, O=NimblyWeather, C=US"
+          fi
+          echo "NIMBLY_KEYSTORE_PATH=$KEYSTORE_FILE" >> "$GITHUB_ENV"
+          echo "NIMBLY_KEYSTORE_PASSWORD=$CI_PASS" >> "$GITHUB_ENV"
+          echo "NIMBLY_KEY_ALIAS=$CI_ALIAS" >> "$GITHUB_ENV"
+          echo "NIMBLY_KEY_PASSWORD=$CI_PASS" >> "$GITHUB_ENV"
+
       - name: Run Gradle validation
         working-directory: ${{ steps.extract_zip.outputs.project_root }}
         run: |
           ./gradlew --version
           ./gradlew help --no-daemon
 
-      - name: Build Debug APK
+      - name: Build Signed Release APK
         working-directory: ${{ steps.extract_zip.outputs.project_root }}
         run: |
-          ./gradlew assembleDebug --no-daemon --console=plain
+          ./gradlew assembleRelease --no-daemon --console=plain
 
-      - name: Verify APK output
+      - name: Verify Release APK output
         id: locate_apk
         working-directory: ${{ steps.extract_zip.outputs.project_root }}
         run: |
-          APK_PATH="$(find app/build/outputs/apk/debug -type f -name "*.apk" | head -n 1)"
+          APK_PATH="$(find app/build/outputs/apk/release -type f -name "*.apk" ! -name "*-unsigned.apk" | head -n 1)"
           if [ -z "$APK_PATH" ]; then
-            echo "::error::Build finished but no debug APK was generated under app/build/outputs/apk/debug."
+            echo "::error::Build finished but no signed release APK was generated under app/build/outputs/apk/release."
+            ls -la app/build/outputs/apk/release || true
             exit 1
           fi
           FULL_APK_PATH="${{ steps.extract_zip.outputs.project_root }}/$APK_PATH"
           echo "apk_path=$FULL_APK_PATH" >> "$GITHUB_OUTPUT"
-          echo "Generated APK: $FULL_APK_PATH ($(du -h "$FULL_APK_PATH" | cut -f1))"
+          echo "Generated signed Release APK: $FULL_APK_PATH ($(du -h "$FULL_APK_PATH" | cut -f1))"
 
-      - name: Upload Debug APK artifact
+      - name: Upload Release APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Nimbly-Weather-Debug-APK
+          name: Nimbly-Weather-Release-APK
           path: ${{ steps.locate_apk.outputs.apk_path }}
           if-no-files-found: error
           retention-days: 30
